@@ -637,26 +637,37 @@ async function finishOnb(mode) {
 
 function cleanKids(arr) { return (arr || []).filter(k => k.r).map(k => ({ id: k.id || "k" + rnd(5), r: k.r, nom: (k.nom || "").trim(), rop: k.rop || "", zap: k.zap || "" })); }
 // ======================= APP PRINCIPAL =======================
+let LOADSEQ = 0;
 async function loadAll() {
-  ME = await api.getUser(uid());
-  PRIV = await api.getPrivate().catch(() => ({}));
-  if (PRIV.pcode) LS.set("pcode", PRIV.pcode);
-  G = null; USERS = {}; ITEMS = []; MYSEC = []; REV = [];
-  USERS[uid()] = ME;
-  if (ME && ME.gid) {
+  const seq = ++LOADSEQ;
+  // Todo se arma en variables locales y se aplica de golpe al final,
+  // así nunca se ve un estado a medias (ej. "Aún no estás en un grupo").
+  const me = await api.getUser(uid());
+  const priv = await api.getPrivate().catch(() => ({}));
+  let g = null, users = {}, items = [], members = [], sec = [], rev = [];
+  users[uid()] = me;
+  if (me && me.gid) {
     try {
-      G = await api.getGroup(ME.gid);
-      const [us, ms, its] = await Promise.all([api.groupUsers(ME.gid), api.members(ME.gid), api.groupItems(ME.gid)]);
-      MEMBERS = ms; const ids = new Set(ms.map(m => m.id));
+      g = await api.getGroup(me.gid);
+      const [us, ms, its] = await Promise.all([api.groupUsers(me.gid), api.members(me.gid), api.groupItems(me.gid)]);
+      members = ms; const ids = new Set(ms.map(m => m.id));
       if (!ids.has(uid())) throw { code: "not-member" };
-      us.forEach(u => { if (ids.has(u.id)) USERS[u.id] = u; }); USERS[uid()] = ME;
-      ITEMS = its.filter(i => ids.has(i.owner));
-    } catch (e) { console.warn("grupo", e); G = null; ITEMS = await api.myItems(); }
-  } else ITEMS = await api.myItems();
-  MYSEC = await api.mySecrets().catch(() => []);
-  const mine = myItems(), now = Date.now();
-  const recent = recentBdayPassed(ME) || (G && G.xmas && new Date(G.xmas) < now);
-  if (mine.length && recent) REV = await api.revealedFor(mine).catch(() => []);
+      us.forEach(u => { if (ids.has(u.id)) users[u.id] = u; }); users[uid()] = me;
+      items = its.filter(i => ids.has(i.owner));
+    } catch (e) {
+      console.warn("grupo", e);
+      const gone = e && (e.code === "not-member" || e.code === "permission-denied");
+      if (!gone && G && G.id === me.gid) return; // error de red: se queda lo que ya se ve
+      g = null; items = await api.myItems().catch(() => []);
+    }
+  } else items = await api.myItems();
+  sec = await api.mySecrets().catch(() => MYSEC);
+  const mineNow = items.filter(i => i.owner === uid()), now = Date.now();
+  const recent = recentBdayPassed(me) || (g && g.xmas && new Date(g.xmas) < now);
+  if (mineNow.length && recent) rev = await api.revealedFor(mineNow).catch(() => REV);
+  if (seq !== LOADSEQ) return; // llegó una carga más nueva: esta se descarta
+  ME = me; PRIV = priv; if (PRIV.pcode) LS.set("pcode", PRIV.pcode);
+  G = g; USERS = users; ITEMS = items; MEMBERS = members.length ? members : MEMBERS; MYSEC = sec; REV = rev;
 }
 const revOf = id => REV.filter(s => s.item === id);
 
