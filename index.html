@@ -160,7 +160,7 @@ async function fbApi() {
   catch (e) { db = FS.getFirestore(app); }
   const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, writeBatch, Timestamp, serverTimestamp } = FS;
   const ready = new Promise(res => { const u = AU.onAuthStateChanged(auth, () => { u(); res(); }); });
-  const norm = d => { const x = d.data(); x.id = d.id; for (const k of ["revealAt", "xmas", "xmasChangedAt", "at", "createdAt"]) if (x[k]) x[k] = toDate(x[k]); return x; };
+  const norm = d => { const x = d.data(); x.id = d.id; for (const k of ["revealAt", "xmas", "xmasChangedAt", "at", "createdAt"]) if (x[k]) x[k] = toDate(x[k]); if (x.bdr && x.bdr.at) x.bdr.at = toDate(x.bdr.at); return x; };
   const ts = d => d ? Timestamp.fromDate(d) : null;
   return {
     demo: false,
@@ -202,6 +202,7 @@ async function fbApi() {
       const uid = auth.currentUser.uid;
       await setDoc(doc(db, "groups", gid, "members", uid), { name: myName, code, joinedAt: serverTimestamp() });
     },
+    async saveBdr(b) { await updateDoc(doc(db, "users", auth.currentUser.uid), { bdr: { year: b.year, at: Timestamp.fromDate(new Date(b.at)), n: b.n, ok: !!b.ok } }); },
     async setUserGid(gid) { await updateDoc(doc(db, "users", auth.currentUser.uid), { gid }); },
     async moveMyItems(gid) {
       const s = await getDocs(query(collection(db, "items"), where("owner", "==", auth.currentUser.uid)));
@@ -237,9 +238,9 @@ async function fbApi() {
       const s = await getDocs(query(collection(db, "locks"), where("gid", "==", gid), where("owner", "==", owner)));
       return s.docs.map(d => d.id);
     },
-    async claim(item, revealAt, label, ownerName, myName) {
+    async claim(item, revealAt, label, ownerName, myName, meta) {
       const uid = auth.currentUser.uid, b = writeBatch(db);
-      b.set(doc(db, "secrets", item.id), { item: item.id, kind: "normal", owner: item.owner, ownerName, title: item.title, giver: uid, giverName: myName, revealAt: ts(revealAt), label, at: serverTimestamp() });
+      b.set(doc(db, "secrets", item.id), { item: item.id, kind: "normal", owner: item.owner, ownerName, title: item.title, giver: uid, giverName: myName, revealAt: ts(revealAt), label, occ: (meta && meta.occ) || "other", gid: (meta && meta.gid) || null, at: serverTimestamp() });
       b.set(doc(db, "locks", item.id), { owner: item.owner, gid: item.gid, at: serverTimestamp() });
       await b.commit();
     },
@@ -248,9 +249,9 @@ async function fbApi() {
       b.delete(doc(db, "locks", itemId)); b.delete(doc(db, "secrets", itemId));
       await b.commit();
     },
-    async contribute(item, amount, revealAt, label, ownerName, myName) {
+    async contribute(item, amount, revealAt, label, ownerName, myName, meta) {
       const uid = auth.currentUser.uid;
-      const data = { item: item.id, kind: "cuota", owner: item.owner, ownerName, title: item.title, giver: uid, giverName: myName, amount, revealAt: ts(revealAt), label, at: serverTimestamp() };
+      const data = { item: item.id, kind: "cuota", owner: item.owner, ownerName, title: item.title, giver: uid, giverName: myName, amount, revealAt: ts(revealAt), label, occ: (meta && meta.occ) || "other", gid: (meta && meta.gid) || null, at: serverTimestamp() };
       for (let n = 1; n <= CUOTA_SLOTS; n++) {
         try { await setDoc(doc(db, "secrets", item.id + "_" + n), data); return item.id + "_" + n; }
         catch (e) { if (e.code !== "permission-denied") throw e; }
@@ -310,6 +311,7 @@ function mockApi() {
     getGroup: gid => wait(DB.groups[gid] || null),
     createGroup: async (name, code, xmas, myName) => { const g = "g" + (++n); DB.groups[g] = { id: g, name, code, admin: DB.uid, xmas, xmasChangedAt: null }; DB.codes[code] = g; DB.members[g] = { [DB.uid]: { id: DB.uid, name: myName } }; return g; },
     joinGroup: async (gid, code, myName) => { if (DB.groups[gid].code !== code) throw { code: "permission-denied" }; DB.members[gid][DB.uid] = { id: DB.uid, name: myName }; },
+    saveBdr: async b => { DB.users[DB.uid].bdr = c(b); },
     setUserGid: async gid => { DB.users[DB.uid].gid = gid; },
     moveMyItems: async gid => { Object.values(DB.items).forEach(i => { if (i.owner === DB.uid) i.gid = gid; }); },
     updateGroup: async (gid, p) => { Object.assign(DB.groups[gid], p); if (p.xmasChangedAt) DB.groups[gid].xmasChangedAt = new Date(); },
@@ -322,9 +324,9 @@ function mockApi() {
     saveItem: async it => { const id = it.id || "i" + (++n); DB.items[id] = Object.assign(c(it), { id, owner: DB.uid, createdAt: it.createdAt || new Date() }); return id; },
     deleteItem: async id => { delete DB.items[id]; },
     locksFor: (gid, owner) => wait(Object.keys(DB.locks).filter(k => DB.locks[k].owner === owner)),
-    claim: async (item, revealAt, label, ownerName, myName) => { if (DB.locks[item.id]) throw { code: "permission-denied" }; DB.locks[item.id] = { owner: item.owner, gid: item.gid }; DB.secrets[item.id] = { id: item.id, item: item.id, kind: "normal", owner: item.owner, ownerName, title: item.title, giver: DB.uid, giverName: myName, revealAt, label }; },
+    claim: async (item, revealAt, label, ownerName, myName, meta) => { if (DB.locks[item.id]) throw { code: "permission-denied" }; DB.locks[item.id] = { owner: item.owner, gid: item.gid }; DB.secrets[item.id] = { id: item.id, item: item.id, kind: "normal", owner: item.owner, ownerName, title: item.title, giver: DB.uid, giverName: myName, revealAt, label, occ: meta && meta.occ, gid: meta && meta.gid }; },
     unclaim: async id => { delete DB.locks[id]; delete DB.secrets[id]; },
-    contribute: async (item, amount, revealAt, label, ownerName, myName) => { const id = item.id + "_" + (++n); DB.secrets[id] = { id, item: item.id, kind: "cuota", owner: item.owner, ownerName, title: item.title, giver: DB.uid, giverName: myName, amount, revealAt, label }; return id; },
+    contribute: async (item, amount, revealAt, label, ownerName, myName, meta) => { const id = item.id + "_" + (++n); DB.secrets[id] = { id, item: item.id, kind: "cuota", owner: item.owner, ownerName, title: item.title, giver: DB.uid, giverName: myName, amount, revealAt, label, occ: meta && meta.occ, gid: meta && meta.gid }; return id; },
     updateContrib: async (id, amount) => { DB.secrets[id].amount = amount; },
     deleteContrib: async id => { delete DB.secrets[id]; },
     mySecrets: () => wait(Object.values(DB.secrets).filter(s => s.giver === DB.uid)),
@@ -394,31 +396,63 @@ const byOrder = (a, b) => { const ao = a.ord == null ? -1e12 + -(a.createdAt || 
 const myItems = () => ITEMS.filter(i => i.owner === uid()).sort(byOrder);
 
 // ---------- Fechas de revelación ----------
-function nextBday(bd, from) {
+const BD_H = 21, DAY = 864e5;
+function bdayOcc(bd, now) {
   if (!bd || !bd.d || !bd.m) return null;
-  const now = from || new Date();
-  let d = new Date(now.getFullYear(), bd.m - 1, bd.d, 20, 0, 0);
-  if (d <= now) d = new Date(now.getFullYear() + 1, bd.m - 1, bd.d, 20, 0, 0);
+  now = now || new Date();
+  let d = new Date(now.getFullYear(), bd.m - 1, bd.d, BD_H, 0, 0);
+  if (now - d > 8 * DAY) d = new Date(now.getFullYear() + 1, bd.m - 1, bd.d, BD_H, 0, 0);
   return d;
 }
-function lastBday(bd) {
-  if (!bd || !bd.d) return null;
-  const now = new Date(); let d = new Date(now.getFullYear(), bd.m - 1, bd.d, 20, 0, 0);
-  if (d > now) d = new Date(now.getFullYear() - 1, bd.m - 1, bd.d, 20, 0, 0);
-  return d;
+function bdrFor(u, occ) { const b = u && u.bdr; return (b && occ && b.year === occ.getFullYear() && b.at) ? b : null; }
+function effBday(u, now) {
+  now = now || new Date();
+  const o = bdayOcc(u && u.bd, now); if (!o) return null;
+  const b = bdrFor(u, o); let e = b ? new Date(b.at) : o;
+  if (e <= now) e = new Date(o.getFullYear() + 1, u.bd.m - 1, u.bd.d, BD_H, 0, 0);
+  return e;
+}
+function recentBdayPassed(u) {
+  const now = new Date(), o = bdayOcc(u && u.bd, now); if (!o) return false;
+  const b = bdrFor(u, o), e = b ? new Date(b.at) : o;
+  const prev = new Date(o.getFullYear() - 1, u.bd.m - 1, u.bd.d, BD_H, 0, 0);
+  return (e <= now && now - e < 120 * DAY) || (now - prev < 120 * DAY && prev <= now);
 }
 function revealFor(owner, item) {
   const now = new Date(), c = [];
-  const b = (item && item.kid && G && G.xmas && new Date(G.xmas) > now) ? null : nextBday(owner && owner.bd); if (b) c.push({ at: b, label: "su cumple" });
-  if (G && G.xmas && new Date(G.xmas) > now) c.push({ at: new Date(G.xmas), label: "Navidad" });
+  const xm = (G && G.xmas && new Date(G.xmas) > now) ? new Date(G.xmas) : null;
+  const b = (item && item.kid && xm) ? null : effBday(owner, now);
+  if (b) c.push({ at: b, label: "su cumple", occ: "bd" });
+  if (xm) c.push({ at: xm, label: "Navidad", occ: "xmas", gid: G.id });
   c.sort((a, b) => a.at - b.at);
-  return c[0] || { at: new Date(now.getTime() + 30 * 864e5), label: "la revelación" };
+  return c[0] || { at: new Date(now.getTime() + 30 * DAY), label: "la revelación", occ: "other" };
+}
+function secReveal(s) {
+  if (s.occ === "xmas" && G && G.id === s.gid && G.xmas) return new Date(G.xmas);
+  if (s.occ === "bd" || (!s.occ && s.label === "su cumple")) { const u = USERS[s.owner], r = new Date(s.revealAt); if (u && u.bdr && u.bdr.at && Math.abs(new Date(u.bdr.at) - r) < 8 * DAY) return new Date(u.bdr.at); }
+  return s.revealAt ? new Date(s.revealAt) : null;
 }
 
 // ---------- Íconos genéricos ----------
-function icon(it) { if (it.kind === "cuota") return "💸"; if (it.kid) { const u = USERS[it.owner], k = ((u && u.kids) || []).find(x => x.id === it.kid); return kidIco(k); } if (it.cat === "ropa") return "👕"; if (it.cat === "calzado") return "👟"; const t = (it.title || "").toLowerCase();
-  const m = [["libro", "📚"], ["perfume", "🌸"], ["crema", "🧴"], ["maquill", "💄"], ["audí", "🎧"], ["audif", "🎧"], ["celu", "📱"], ["reloj", "⌚"], ["viaje", "✈️"], ["pasaje", "✈️"], ["juego", "🎲"], ["taza", "☕"], ["café", "☕"], ["planta", "🪴"], ["cartera", "👜"], ["bolso", "👜"], ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["chocolate", "🍫"], ["cabello", "💁🏻‍♀️"], ["pelo", "💁🏻‍♀️"], ["secadora", "💁🏻‍♀️"], ["plancha", "💁🏻‍♀️"], ["rizador", "💁🏻‍♀️"], ["ondulador", "💁🏻‍♀️"], ["shampoo", "💁🏻‍♀️"], ["champú", "💁🏻‍♀️"], ["peine", "💁🏻‍♀️"], ["cepillo", "💁🏻‍♀️"]];
-  for (const [k, e] of m) if (t.includes(k)) return e; return "🎁"; }
+const ICONS = [
+  ["ropa de bano", "🩱"], ["traje de bano", "🩱"], ["vale", "🛍️"], ["gift", "🛍️"], ["videojuego", "🕹️"], ["rompecabezas", "🧩"], ["pelota", "🏐"], ["dientes", "🪥"],
+  ["libro", "📚"], ["perfume", "🌸"], ["crema", "🧴"], ["bloqueador", "🧴"], ["maquill", "💄"], ["audi", "🎧"], ["celu", "📱"], ["reloj", "⌚"],
+  ["viaje", "✈️"], ["pasaje", "✈️"], ["playa", "⛱️"], ["juego", "🎲"], ["taza", "☕"], ["cafe", "☕"], ["planta", "🪴"], ["cartera", "👜"], ["bolso", "👜"],
+  ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["trago", "🍾"], ["alcohol", "🍾"], ["chocolate", "🍫"], ["torta", "🎂"],
+  ["cabello", "💁🏻‍♀️"], ["pelo", "💁🏻‍♀️"], ["secadora", "💁🏻‍♀️"], ["plancha", "💁🏻‍♀️"], ["rizador", "💁🏻‍♀️"], ["ondulador", "💁🏻‍♀️"], ["shampoo", "💁🏻‍♀️"], ["champu", "💁🏻‍♀️"], ["peine", "💁🏻‍♀️"], ["cepillo", "💁🏻‍♀️"],
+  ["lentes", "🕶️"], ["gafas", "🕶️"], ["bici", "🚲"], ["cocina", "🍳"], ["vela", "🕯️"], ["espejo", "🪞"], ["muneca", "🪆"], ["carrito", "🚗"], ["carro", "🚗"],
+  ["vestido", "👗"], ["falda", "👗"], ["pijama", "👘"], ["bata", "👘"], ["casaca", "🧥"], ["bikini", "👙"], ["gorra", "🧢"], ["sandalia", "🩴"], ["media", "🧦"],
+  ["jean", "👖"], ["short", "🩳"], ["bibidi", "🎽"], ["bbd", "🎽"]
+];
+const fold = x => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function icon(it) {
+  if (it.kind === "cuota") return "💸";
+  if (it.kid) { const u = USERS[it.owner], k = ((u && u.kids) || []).find(x => x.id === it.kid); return kidIco(k); }
+  const t = " " + fold(it.title).replace(/[^a-z0-9]+/g, " ");
+  for (const [k, e] of ICONS) if (t.includes(" " + k)) return e;
+  if (it.cat === "ropa") return "👕"; if (it.cat === "calzado") return "👟";
+  return "🎁";
+}
 
 // ======================= ONBOARDING =======================
 let S, st;
@@ -620,8 +654,8 @@ async function loadAll() {
     } catch (e) { console.warn("grupo", e); G = null; ITEMS = await api.myItems(); }
   } else ITEMS = await api.myItems();
   MYSEC = await api.mySecrets().catch(() => []);
-  const mine = myItems(), lb = lastBday(ME && ME.bd), now = Date.now();
-  const recent = (lb && now - lb < 120 * 864e5) || (G && G.xmas && new Date(G.xmas) < now);
+  const mine = myItems(), now = Date.now();
+  const recent = recentBdayPassed(ME) || (G && G.xmas && new Date(G.xmas) < now);
   if (mine.length && recent) REV = await api.revealedFor(mine).catch(() => []);
 }
 const revOf = id => REV.filter(s => s.item === id);
@@ -635,6 +669,31 @@ function xmasAlert() {
   const seen = LS.get("xseen_" + G.id, 0);
   if (new Date(G.xmasChangedAt).getTime() <= seen || isAdmin()) return "";
   return '<div class="card al"><b>📣 El admin cambió la fecha de Navidad</b><p class="hint">Ahora es el ' + esc(fmt(G.xmas)) + '.</p><button class="sz on" data-a="xseen">Entendido</button></div>';
+}
+let BDLATER = false;
+function bdCard() {
+  if (!ME || !ME.bd || !ME.bd.d) return "";
+  const now = new Date(), o = bdayOcc(ME.bd, now), b = bdrFor(ME, o), eff = b ? new Date(b.at) : o;
+  if (eff <= now) return "";
+  const days = (o - now) / DAY; if (days > 14) return "";
+  const n = b ? (b.n || 0) : 0, left = 2 - n, yr = o.getFullYear();
+  if (EDC !== "bd") {
+    if (b && b.ok) return "";
+    if (days > 7 && LS.get("bdlater_" + yr, "") === "w1") return "";
+    if (days <= 7 && BDLATER) return "";
+  }
+  let h = '<div class="card" style="border-width:2px"><h2>🎂 ¡Tu cumple se acerca!</h2>';
+  if (EDC === "bd") {
+    h += '<p class="d">¿Cuándo quieres abrir tus regalos? Puedes moverlo hasta 7 días antes o después de tu cumple.</p><label class="lb">Día</label><select class="in" id="bdd">';
+    for (let k = -7; k <= 7; k++) { const d = new Date(o.getTime() + k * DAY); if (new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59) < now) continue;
+      const v = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); const sel = eff.getFullYear() === d.getFullYear() && eff.getMonth() === d.getMonth() && eff.getDate() === d.getDate();
+      h += '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + d.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" }) + (k === 0 ? ' 🎂' : '') + '</option>'; }
+    const p = x => String(x).padStart(2, "0");
+    h += '</select><label class="lb">Hora</label><input class="in" id="bdt" type="time" value="' + p(eff.getHours()) + ':' + p(eff.getMinutes()) + '"><p class="hint">Te quedan <b>' + left + '</b> ' + (left === 1 ? 'cambio' : 'cambios') + '.</p><button class="yo" data-a="bdsave">Guardar</button><button class="yo des" data-a="bdx">Cancelar</button>';
+  } else {
+    h += '<p class="d">Tus regalos se revelan el <b>' + esc(fmt(eff)) + '</b>. ¿Te parece bien?</p><button class="yo" data-a="bdok">Me parece bien ✓</button>' + (left > 0 ? '<button class="yo des" data-a="bdch">Cambiar fecha y hora</button>' : '<p class="hint">Ya usaste tus 2 cambios.</p>') + '<button class="ghost" style="min-height:40px;font-size:13px" data-a="bdlater">Después</button>';
+  }
+  return h + '</div>';
 }
 function noteBanner() {
   const last = LS.get("note15", 0);
@@ -655,7 +714,7 @@ function itemCard(it, mode) {
 
 function rLista() {
   const mine = myItems();
-  let h = tabs() + hdr("Mi lista ✨", "Fraunces,serif") + noteBanner() + xmasAlert();
+  let h = tabs() + hdr("Mi lista ✨", "Fraunces,serif") + bdCard() + noteBanner() + xmasAlert();
   if (REV.length) h += '<div class="card" style="text-align:center"><div style="font-size:38px">🎉</div><h2>¡Ya hubo revelación!</h2><p class="d">Mira quién te regaló y mándales un gracias.</p><button class="big" data-a="v" data-v="reveal">Ver mi revelación</button></div>';
   if (!G) h += '<div class="card"><p class="d" style="margin:0"><b>Aún no estás en un grupo.</b> Ve a <b>Familia 🎅🏻</b> para unirte o crear uno.</p></div>';
   if (!mine.length) h += '<div class="card vac"><div style="font-size:44px">🎁</div><h2>Tu lista está vacía</h2><p class="d">Agrega tu primer regalo. Con uno basta para empezar.</p></div>';
@@ -764,7 +823,7 @@ function rRegalos() {
     h += '<h2 style="margin:16px 0 8px;font-family:Fraunces,serif;font-size:22px">Para ' + esc(dname(u)) + '</h2>';
     if (USERS[o]) h += ficha(u, false, "fr_");
     by[o].forEach(s => {
-      const it = ITEMS.find(i => i.id === s.item), done = s.revealAt && new Date(s.revealAt) <= now;
+      const it = ITEMS.find(i => i.id === s.item), sr = secReveal(s), done = sr && sr <= now;
       h += '<div class="card item"><div class="it"><div class="ic">' + (it ? icon(it) : (s.kind === "cuota" ? "💸" : "🎁")) + '</div><div style="flex:1;min-width:0"><h2 class="t">' + esc(s.title) + '</h2>';
       if (it && it.detail) h += '<p class="d">' + esc(it.detail) + '</p>';
       if (it && kidOf(it)) { const kd = kidOf(it); h += '<span class="chip au">Para ' + esc(kidName(kd, kd.i)) + ' ' + kidIco(kd) + '</span>'; }
@@ -772,7 +831,7 @@ function rRegalos() {
       if (it && it.links && it.links.length) it.links.forEach(l => { h += '<a class="lk" target="_blank" rel="noopener" href="' + esc(l) + '">🔗 link</a>'; });
       if (!it) h += '<p class="hint">⚠️ Ya no está en su lista (lo quitó).</p>';
       h += s.kind === "cuota" ? '<p class="ap"><b>Tu aporte: S/ ' + s.amount + ' ✓</b></p>' : '<p class="ap"><b>Tuyo ✓</b></p>';
-      h += done ? '<p class="ap">🎉 Ya se reveló</p>' : '<p class="hint">Se revela en ' + esc(s.label || "la revelación") + ': ' + esc(fmt(s.revealAt)) + '</p><button class="yo des" data-a="' + (s.kind === "cuota" ? 'damt' : 'unc') + '" data-id="' + (s.kind === "cuota" ? s.id : s.item) + '">Deshacer</button>';
+      h += done ? '<p class="ap">🎉 Ya se reveló</p>' : '<p class="hint">Se revela en ' + esc(s.label || "la revelación") + ': ' + esc(fmt(sr)) + '</p><button class="yo des" data-a="' + (s.kind === "cuota" ? 'damt' : 'unc') + '" data-id="' + (s.kind === "cuota" ? s.id : s.item) + '">Deshacer</button>';
       h += '</div></div></div>';
     });
   });
@@ -887,6 +946,17 @@ const A = {
   kadd: () => { const inP = ME && V === "perfil"; const arr = inP ? (syncPerfil(), PF.kids) : (syncOnb(), S.kids); if (arr.length < 2) arr.push({ r: "", nom: "", rop: "", zap: "" }); inP ? render() : rOnb(); },
   krm: d => { const inP = ME && V === "perfil"; const arr = inP ? (syncPerfil(), PF.kids) : (syncOnb(), S.kids); arr.splice(+d.j, 1); if (!inP && !arr.length) S.hq = null; inP ? render() : rOnb(); },
   peek: (d, t) => { const e = $("pk"); e.type = e.type === "password" ? "text" : "password"; t.textContent = e.type === "password" ? "👁 Ver lo que escribí" : "🙈 Ocultar"; },
+  bdok: async () => { const o = bdayOcc(ME.bd), b = bdrFor(ME, o); const nb = { year: o.getFullYear(), at: b ? new Date(b.at) : o, n: b ? (b.n || 0) : 0, ok: true };
+    try { await api.saveBdr(nb); ME.bdr = nb; toast("🎂 ¡Listo! Tus regalos se revelan el " + fmt(nb.at)); } catch (e) { toast(errMsg(e)); } render(); },
+  bdch: () => { EDC = "bd"; render(); },
+  bdx: () => { EDC = null; render(); },
+  bdlater: () => { const o = bdayOcc(ME.bd), days = (o - new Date()) / DAY; if (days > 7) LS.set("bdlater_" + o.getFullYear(), "w1"); else BDLATER = true; render(); },
+  bdsave: async () => { const o = bdayOcc(ME.bd), b = bdrFor(ME, o), n = b ? (b.n || 0) : 0; if (n >= 2) { toast("Ya usaste tus 2 cambios."); return; }
+    const [y, m, d] = $("bdd").value.split("-").map(Number), [hh, mm] = ($("bdt").value || "21:00").split(":").map(Number), at = new Date(y, m - 1, d, hh, mm, 0);
+    if (at <= new Date()) { toast("Elige una hora que todavía no pase 🙂"); return; }
+    const cur = b ? new Date(b.at) : o; if (at.getTime() === cur.getTime()) { EDC = null; return A.bdok(); }
+    const nb = { year: o.getFullYear(), at, n: n + 1, ok: true };
+    try { await api.saveBdr(nb); ME.bdr = nb; EDC = null; toast("🎂 Cambiado. Tus regalos se revelan el " + fmt(at)); } catch (e) { toast(errMsg(e)); } render(); },
   // app
   v: async d => { V = d.v; SH = null; EDC = null; if (V !== "perfil") PF = null; render(); scrollTo(0, 0);
     if (V === "admin" && G) { MEMBERS = await api.members(G.id).catch(() => []); render(); }
@@ -909,7 +979,7 @@ const A = {
   per: async d => { PER = d.id; V = "persona"; LOCKS = new Set(); render(); scrollTo(0, 0); try { LOCKS = new Set(await api.locksFor(G.id, PER)); } catch (e) { console.warn(e); } render(); },
   fic: d => { const e = $("det_" + d.k), b = e && e.nextElementSibling; if (!e) return; const op = e.style.display === "none"; FOPEN[d.k] = op; e.style.display = op ? "block" : "none"; b.textContent = op ? "Ocultar ▴" : "Ver tallas y colores ▾"; },
   cl: async d => { if (BUSY) return; const it = ITEMS.find(i => i.id === d.id), u = USERS[it.owner], rv = revealFor(u, it); BUSY = true; render();
-    try { await api.claim(it, rv.at, rv.label, u.name, ME.name); toast("🤫 " + u.name + " no sabrá nada hasta " + rv.label + " (" + fmt(rv.at) + "), la hora de la revelación.", 7000); }
+    try { await api.claim(it, rv.at, rv.label, u.name, ME.name, { occ: rv.occ, gid: rv.gid || null }); toast("🤫 " + u.name + " no sabrá nada hasta " + rv.label + " (" + fmt(rv.at) + "), la hora de la revelación.", 7000); }
     catch (e) { console.warn(e); toast("Uy, alguien lo eligió justo antes 🙈"); }
     BUSY = false; MYSEC = await api.mySecrets().catch(() => MYSEC); LOCKS = new Set(await api.locksFor(G.id, PER).catch(() => [...LOCKS])); render(); },
   unc: async d => { try { await api.unclaim(d.id); toast("Listo, lo liberaste."); } catch (e) { toast(errMsg(e)); } MYSEC = await api.mySecrets().catch(() => MYSEC); if (V === "persona") LOCKS = new Set(await api.locksFor(G.id, PER).catch(() => [])); render(); },
@@ -917,7 +987,7 @@ const A = {
   xamt: () => { EDC = null; render(); },
   q: d => { $("amt").value = d.v; },
   camt: async d => { const v = parseInt($("amt").value, 10); if (!(v > 0)) { toast("Escribe un monto 🙂"); return; } const it = ITEMS.find(i => i.id === d.id), u = USERS[it.owner], c = MYSEC.find(s => s.item === it.id), rv = revealFor(u, it);
-    try { if (c) await api.updateContrib(c.id, v); else await api.contribute(it, v, rv.at, rv.label, u.name, ME.name); EDC = null; toast("💸 ¡Aporte guardado! " + u.name + " no sabrá nada hasta " + rv.label + "."); } catch (e) { toast(errMsg(e)); }
+    try { if (c) await api.updateContrib(c.id, v); else await api.contribute(it, v, rv.at, rv.label, u.name, ME.name, { occ: rv.occ, gid: rv.gid || null }); EDC = null; toast("💸 ¡Aporte guardado! " + u.name + " no sabrá nada hasta " + rv.label + "."); } catch (e) { toast(errMsg(e)); }
     MYSEC = await api.mySecrets().catch(() => MYSEC); render(); },
   damt: async d => { try { await api.deleteContrib(d.id); toast("Aporte quitado."); } catch (e) { toast(errMsg(e)); } MYSEC = await api.mySecrets().catch(() => MYSEC); render(); },
   cpm: (d, t) => { const e = $("m" + d.v); e.select(); try { navigator.clipboard.writeText(e.value); } catch (x) { document.execCommand("copy"); } t.textContent = "¡Copiado!"; setTimeout(() => t.textContent = "Copiar", 1800); },
