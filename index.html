@@ -431,6 +431,23 @@ function head(t, s) { return '<div class="top"><button class="back" data-a="ob" 
 function nx(txt, skip) { return '<button class="big" id="nxb" ' + (okStep() ? '' : 'disabled') + ' data-a="ob" data-d="1">' + (txt || 'Continuar') + '</button>' + (skip ? '<button class="ghost" data-a="ob" data-d="1">Saltar</button>' : ''); }
 function chips(k, list, val, act) { let h = '<div class="chips">'; list.forEach(v => { h += '<button class="sz' + (val === v ? ' on' : '') + '" data-a="' + (act || 'pk') + '" data-k="' + k + '" data-v="' + v + '">' + v + '</button>'; }); return h + '<button class="sz ns' + (val === "?" ? ' on' : '') + '" data-a="' + (act || 'pk') + '" data-k="' + k + '" data-v="?">No sé</button></div>'; }
 function tl(v) { return v === "?" ? '<span class="pend">pendiente</span>' : esc(v || "—"); }
+function kcForm(name, code) {
+  return '<form class="kc" method="post" action="' + location.pathname + '" autocomplete="on" style="margin-top:10px">' +
+    '<input class="in" type="text" name="username" autocomplete="username" value="' + esc((name || "Yo") + " · TONES") + '" style="font-size:14px;margin-bottom:6px" aria-label="Usuario">' +
+    '<input class="in" type="password" name="password" autocomplete="new-password" value="' + esc(code) + '" style="font-size:14px" aria-label="Código">' +
+    '<button class="big" type="submit">Guardar en mi llavero 🔑</button><p class="hint kcmsg">Tu cel te preguntará <b>“¿Guardar contraseña?”</b> → toca <b>Guardar</b>. Así, si algún día tienes que volver a entrar, se completa solo con Face ID o tu huella.</p></form>';
+}
+function bindForms() {
+  document.querySelectorAll("form.kc").forEach(f => f.addEventListener("submit", e => {
+    e.preventDefault();
+    const u = f.username.value, p = f.password.value;
+    try { if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({ id: u, password: p, name: u })).catch(() => { }); } catch (x) { }
+    try { history.pushState({ kc: 1 }, "", location.pathname + location.search + "#guardado"); } catch (x) { }
+    const m = f.querySelector(".kcmsg"); if (m) m.innerHTML = "✅ ¡Listo! Si tu cel te preguntó, ya quedó en tu llavero. Si no te preguntó, mándatelo por WhatsApp como respaldo.";
+    LS.set("kcsaved", 1);
+  }));
+  const lf = $("loginf"); if (lf) lf.addEventListener("submit", e => { e.preventDefault(); A.login(); });
+}
 function errCard() { if (!S.err) return ""; return '<div class="card al"><b>⚠️ ' + esc(S.err) + '</b><p class="hint">Revísalo o escríbele al admin de tu grupo para que te ayude.</p><a class="ghost" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Hola, no puedo entrar al grupo de TONES con el código. ¿Me ayudas?") + '">Escribirle al admin</a></div>'; }
 
 function kidsBlock(kids) {
@@ -467,7 +484,7 @@ function rOnb() {
       '<div class="card"><label class="lb">Código del grupo</label><input class="in" id="jc" value="' + esc(S.jc) + '" placeholder="Ej. TONES-7K4Q" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em"></div><button class="big" data-a="chkg">Seguir</button>';
   } else if (st === -3) {
     h += '<div class="top"><button class="back" data-a="go" data-v="-1">← Atrás</button></div><h1 style="margin-top:20px">Ya tengo cuenta 📱</h1><p class="sub">Escribe tu <b>código personal</b>. Es el que te dio TONES cuando te registraste (se ve así: K7Q4-M2XP-9TBR).</p>' + (S.err ? '<div class="card al"><b>⚠️ ' + esc(S.err) + '</b></div>' : '') +
-      '<div class="card"><label class="lb">Código personal</label><input class="in" id="pk" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em"></div><button class="big" data-a="login">Entrar</button><p class="hint">¿No lo encuentras? Búscalo en tu WhatsApp (te lo mandaste al registrarte) o pídele ayuda al admin de tu grupo.</p>';
+      '<form id="loginf" method="post" action="' + location.pathname + '"><div class="card"><input type="text" name="username" autocomplete="username" style="position:absolute;opacity:0;height:1px;width:1px;pointer-events:none" tabindex="-1" aria-hidden="true"><label class="lb">Código personal</label><input class="in" id="pk" name="password" type="password" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="current-password" style="letter-spacing:.08em"><button type="button" class="sz" style="margin-top:8px" data-a="peek">👁 Ver lo que escribí</button><p class="hint">Si lo guardaste en tu llavero, toca el cuadro y elige tu cuenta de TONES 🔑</p></div><button class="big" type="submit">Entrar</button></form><p class="hint">¿No lo encuentras? Búscalo en tu WhatsApp (te lo mandaste al registrarte) o pídele ayuda al admin de tu grupo.</p>';
   } else if (st === 0) {
     h += head("¿Cómo te llamas?") + (S.ginfo ? '<p class="hint"><b>🎄 Vas a entrar al grupo ' + esc(S.ginfo.name) + '</b></p>' : '') +
       '<div class="card"><label class="lb">Tu nombre</label><input class="in" id="nom" value="' + esc(S.nom) + '" placeholder="Ej. Carmen" autocomplete="given-name"><label class="lb">Apodo en la familia (opcional)</label><input class="in" id="apo" value="' + esc(S.apo) + '" placeholder="Ej. Tía Carmen"></div>' + nx();
@@ -501,12 +518,12 @@ function rOnb() {
   } else if (st === 7) {
     const gi = S.ginfo;
     h += '<h1 style="margin-top:24px">' + (S.created ? '¡Grupo creado! 🎉' : gi ? '¡Te uniste! 🎉' : '¡Todo listo! 🎄') + '</h1>' +
-      '<div class="card"><h2>Tu código personal 🔑</h2><div class="code">' + esc(S.pcode) + '</div><p class="hint">Guárdalo: con él entras desde otro celular, el iPad o si se borra el navegador. <b>Mándatelo por WhatsApp ahora</b> para no perderlo.</p>' +
-      '<a class="big" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Mi código personal de TONES 🎁: " + S.pcode + "\nEntrar: " + APP_URL + "?k=" + S.pcode) + '">Mandármelo por WhatsApp</a><button class="ghost" data-a="copy" data-v="' + esc(S.pcode) + '">Copiar código</button></div>' +
-      (S.created ? '<div class="card"><h2>' + esc(gi.name) + ' · 👑 Admin</h2><p class="hint">Código del grupo:</p><div class="code">' + esc(gi.code) + '</div><p class="hint">Invita a tu familia con este link (entran directo a tu grupo):</p><a class="big" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Únete a " + gi.name + " en TONES 🎁 Arma tu lista de regalos aquí: " + APP_URL + "?g=" + encodeURIComponent(gi.code)) + '">Invitar por WhatsApp</a></div>' : gi ? '<div class="card lst"><b>' + esc(gi.name) + '</b> 🎄</div>' : '') +
+      '<div class="card"><h2>Tu código personal 🔑</h2><div class="code">' + esc(S.pcode) + '</div><p class="hint">Es tu llave para entrar desde otro celular, el iPad o si se borra el navegador. <b>Guárdalo ahora</b> 👇</p>' +
+      kcForm(S.nom.trim(), S.pcode) + '<a class="ghost" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Mi código personal de TONES 🎁: " + S.pcode + "\nEntrar: " + APP_URL + "?k=" + S.pcode) + '">Mandármelo por WhatsApp (respaldo)</a><button class="ghost" data-a="copy" data-v="' + esc(S.pcode) + '">Copiar código</button></div>' +
+      (S.created ? '<div class="card"><h2>' + esc(gi.name) + ' · 👑 Admin</h2><p class="hint">Código del grupo:</p><div class="code">' + esc(gi.code) + '</div><p class="hint">Invita a tu familia con este link (entran directo a tu grupo):</p><a class="big" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Únete a " + gi.name + " en TONES 🎁 Arma tu lista de regalos aquí: " + APP_URL + "?g=" + encodeURIComponent(gi.code) + "\n\n🔑 Importante: al terminar tu perfil, TONES te da un código personal. Mándatelo por WhatsApp a ti mism@: es tu llave para volver a entrar si cambias de celular o se cierra la app.") + '">Invitar por WhatsApp</a></div>' : gi ? '<div class="card lst"><b>' + esc(gi.name) + '</b> 🎄</div>' : '') +
       '<button class="big" data-a="enter">Entrar a mi lista ✨</button>';
   }
-  appEl.innerHTML = h;
+  appEl.innerHTML = h; bindForms();
   if (st === -1) typeWelcome();
   const nb = $("nxb");
   ["nom", "dia", "mes"].forEach(k => { const e = $(k); if (e) e.addEventListener(k === "nom" ? "input" : "change", () => { syncOnb(); if (nb) nb.disabled = !okStep(); }); });
@@ -775,7 +792,7 @@ function rPerfil() {
   h += '</select></div>' +
     '<div class="card"><label class="lb">Polos, blusas, tops</label>' + chips("top", L, p.top, "fpk") + '<label class="lb">Bottom · letra</label>' + chips("bl", L, p.bl, "fpk") + '<label class="lb">Bottom · número</label>' + chips("bn", N, p.bn, "fpk") + '<label class="lb">Zapatos</label>' + chips("zap", Z, p.zap, "fpk") + '</div>' +
     colorsBlock(p) + '<h2 style="margin:16px 0 8px">Mis peques 🐣</h2>' + kidsBlock(p.kids) + '<button class="big" data-a="fsave" ' + (BUSY ? 'disabled' : '') + '>' + (BUSY ? 'Guardando…' : 'Guardar perfil') + '</button>' +
-    '<div class="card" style="margin-top:16px"><h2>Tu código personal 🔑</h2>' + (pc ? '<div class="code">' + esc(pc) + '</div><p class="hint">Con él entras desde otro celular o el iPad. No lo compartas.</p><div class="row"><button class="sz" data-a="copy" data-v="' + esc(pc) + '">Copiar</button><a class="sz" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Mi código personal de TONES 🎁: " + pc + "\nEntrar: " + APP_URL + "?k=" + pc) + '">WhatsApp</a></div>' : '<p class="hint">No lo encontramos.</p>') + '</div>';
+    '<div class="card" style="margin-top:16px"><h2>Tu código personal 🔑</h2>' + (pc ? '<div class="code">' + esc(pc) + '</div><p class="hint">Con él entras desde otro celular o el iPad. No lo compartas.</p>' + kcForm(ME.name, pc) + '<div class="row" style="margin-top:8px"><button class="sz" data-a="copy" data-v="' + esc(pc) + '">Copiar</button><a class="sz" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Mi código personal de TONES 🎁: " + pc + "\nEntrar: " + APP_URL + "?k=" + pc) + '">WhatsApp</a></div>' : '<p class="hint">No lo encontramos.</p>') + '</div>';
   if (!G) h += '<div class="card"><h2>Grupo</h2>' + groupForms() + '</div>';
   h += '<button class="ghost" data-a="logout">Cerrar sesión en este equipo</button>';
   return h;
@@ -785,7 +802,7 @@ function rAdmin() {
   if (!isAdmin()) { V = "familia"; return rFamilia(); }
   const link = APP_URL + "?g=" + encodeURIComponent(G.code);
   let h = tabs() + '<div class="top"><button class="back" data-a="v" data-v="familia">← Familia</button></div><h1>👑 Panel del admin</h1><p class="sub">' + esc(G.name) + ' · ' + MEMBERS.length + '/20 personas</p>' +
-    '<div class="card"><h2>Invitar</h2><p class="hint">Con este link entran directo a tu grupo:</p><p class="d" style="word-break:break-all"><b>' + esc(link) + '</b></p><a class="yo" style="display:grid;place-items:center;text-decoration:none" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Únete a " + G.name + " en TONES 🎁 Arma tu lista de regalos aquí: " + link) + '">Invitar por WhatsApp</a><button class="yo des" data-a="copy" data-v="' + esc(link) + '">Copiar link</button></div>' +
+    '<div class="card"><h2>Invitar</h2><p class="hint">Con este link entran directo a tu grupo:</p><p class="d" style="word-break:break-all"><b>' + esc(link) + '</b></p><a class="yo" style="display:grid;place-items:center;text-decoration:none" target="_blank" href="https://wa.me/?text=' + encodeURIComponent("Únete a " + G.name + " en TONES 🎁 Arma tu lista de regalos aquí: " + link + "\n\n🔑 Importante: al terminar tu perfil, TONES te da un código personal. Mándatelo por WhatsApp a ti mism@: es tu llave para volver a entrar si cambias de celular o se cierra la app.") + '">Invitar por WhatsApp</a><button class="yo des" data-a="copy" data-v="' + esc(link) + '">Copiar link</button></div>' +
     '<div class="card"><h2>Código del grupo</h2>' + (EDC === "code" ? '<input class="in" id="ncode" value="' + esc(G.code) + '" style="text-transform:uppercase"><p class="hint">Libre: una palabra o frase del grupo. Si es simple, trata que sea difícil.</p><div class="row"><button class="sz on" data-a="scode">Guardar</button><button class="sz" data-a="xcode">Cancelar</button></div>' : '<div class="code">' + esc(G.code) + '</div>' + (G.code.length < 8 ? '<p class="hint">🔐 Trata que sea difícil de adivinar.</p>' : '') + '<button class="sz" data-a="ecode">✏️ Cambiar</button>') + '</div>' +
     '<div class="card"><h2>Fecha y hora de Navidad</h2><p class="d">' + (G.xmas ? esc(fmt(G.xmas)) : 'Sin fecha') + '</p><input class="in" id="xd" type="datetime-local" value="' + esc(dlv(G.xmas)) + '"><button class="yo" data-a="sxmas">Guardar fecha</button><p class="hint">Al cambiarla, los demás ven un aviso cuando entren.</p></div>' +
     '<div class="card"><h2>Miembros</h2>';
@@ -801,7 +818,7 @@ function render() {
   if (V === "lista") h += rLista(); else if (V === "familia") h += rFamilia(); else if (V === "persona") h += rPersona();
   else if (V === "regalos") h += rRegalos(); else if (V === "reveal") h += rReveal(); else if (V === "perfil") h += rPerfil(); else if (V === "admin") h += rAdmin();
   if (SH) h += sheet();
-  appEl.innerHTML = h;
+  appEl.innerHTML = h; bindForms();
   const y = $("yape"); if (y) y.addEventListener("input", () => { LS.set("yape", y.value); document.querySelectorAll(".msg").forEach(t => t.value = msgFor(t.dataset.w, t.dataset.it, t.dataset.m)); });
 }
 function syncPerfil() { if (!PF) return; syncKids(PF.kids); [["fnom", "nom"], ["fapo", "apo"], ["fdia", "dia"], ["fmes", "mes"], ["fanio", "anio"]].forEach(([i, k]) => { const e = $(i); if (e) PF[k] = e.value; }); }
@@ -843,6 +860,7 @@ const A = {
   kpk: d => { const inP = ME && V === "perfil"; const arr = inP ? (syncPerfil(), PF.kids) : (syncOnb(), S.kids); const p = arr[+d.j]; if (d.k === "r" && p.r !== d.v) { p.rop = ""; p.zap = ""; } p[d.k] = p[d.k] === d.v && d.k !== "r" ? "" : d.v; inP ? render() : rOnb(); },
   kadd: () => { const inP = ME && V === "perfil"; const arr = inP ? (syncPerfil(), PF.kids) : (syncOnb(), S.kids); if (arr.length < 2) arr.push({ r: "", nom: "", rop: "", zap: "" }); inP ? render() : rOnb(); },
   krm: d => { const inP = ME && V === "perfil"; const arr = inP ? (syncPerfil(), PF.kids) : (syncOnb(), S.kids); arr.splice(+d.j, 1); if (!inP && !arr.length) S.hq = null; inP ? render() : rOnb(); },
+  peek: (d, t) => { const e = $("pk"); e.type = e.type === "password" ? "text" : "password"; t.textContent = e.type === "password" ? "👁 Ver lo que escribí" : "🙈 Ocultar"; },
   // app
   v: async d => { V = d.v; SH = null; EDC = null; if (V !== "perfil") PF = null; render(); scrollTo(0, 0);
     if (V === "admin" && G) { MEMBERS = await api.members(G.id).catch(() => []); render(); }
