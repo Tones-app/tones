@@ -55,6 +55,10 @@ textarea.in{min-height:96px;font-size:15px;line-height:1.4}
 .sz{font:700 15px Comfortaa,sans-serif;min-width:48px;min-height:48px;padding:0 12px;border-radius:12px;border:1.5px solid var(--pink);background:#fff;color:var(--brown)}
 .sz.on{background:var(--red);color:#fff;border-color:var(--red)}
 .sz.ns{border-style:dashed}
+.sz[disabled]{opacity:.35}
+.grip{position:absolute;top:10px;right:10px;font-size:20px;line-height:1;color:var(--pink);padding:6px 8px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.dg.drag{box-shadow:0 10px 26px rgba(68,25,16,.3);transform:scale(1.02);z-index:2}
+.dg .t{padding-right:28px}
 .big{display:grid;place-items:center;text-decoration:none;width:100%;min-height:56px;font:700 18px Comfortaa,sans-serif;border:0;border-radius:16px;background:var(--btn);color:var(--btnt);margin-top:8px;text-align:center;padding:0 12px}
 .big[disabled]{opacity:.4}
 .ghost{display:grid;place-items:center;text-decoration:none;width:100%;min-height:48px;font:700 15px Comfortaa,sans-serif;background:transparent;border:1.5px solid var(--pink);color:inherit;border-radius:14px;margin-top:8px;text-align:center;padding:0 10px}
@@ -386,7 +390,8 @@ let V = "lista", PER = null, SH = null, EDC = null, BUSY = false;
 const uid = () => api.uid();
 const isAdmin = () => G && G.admin === uid();
 const dname = u => u ? (u.nick || u.name) : "";
-const myItems = () => ITEMS.filter(i => i.owner === uid()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const byOrder = (a, b) => { const ao = a.ord == null ? -1e12 + -(a.createdAt || 0) : a.ord, bo = b.ord == null ? -1e12 + -(b.createdAt || 0) : b.ord; return ao - bo; };
+const myItems = () => ITEMS.filter(i => i.owner === uid()).sort(byOrder);
 
 // ---------- Fechas de revelación ----------
 function nextBday(bd, from) {
@@ -437,7 +442,28 @@ function kcForm(name, code) {
     '<input class="in" type="password" name="password" autocomplete="new-password" value="' + esc(code) + '" style="font-size:14px" aria-label="Código">' +
     '<button class="big" type="submit">Guardar en mi llavero 🔑</button><p class="hint kcmsg">Tu cel te preguntará <b>“¿Guardar contraseña?”</b> → toca <b>Guardar</b>. Así, si algún día tienes que volver a entrar, se completa solo con Face ID o tu huella.</p></form>';
 }
+function bindDrag() {
+  appEl.querySelectorAll(".grip").forEach(g => {
+    g.addEventListener("pointerdown", e => {
+      const card = g.closest(".dg"); if (!card || BUSY) return;
+      e.preventDefault();
+      const box = card.parentNode; card.classList.add("drag"); let moved = false;
+      const mv = ev => {
+        const y = ev.clientY, cards = [...box.querySelectorAll(".dg")];
+        for (const c of cards) { if (c === card) continue; const r = c.getBoundingClientRect();
+          if (y < r.top + r.height / 2 && card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING) { box.insertBefore(card, c); moved = true; break; }
+          if (y > r.top + r.height / 2 && card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING && y < r.bottom) { box.insertBefore(card, c.nextSibling); moved = true; break; } }
+      };
+      const up = async () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); card.classList.remove("drag");
+        if (!moved) return; const ids = [...box.querySelectorAll(".dg")].map(c => c.dataset.id), ch = [];
+        ids.forEach((id, k) => { const it = ITEMS.find(x => x.id === id); if (it && it.ord !== k) { it.ord = k; ch.push(it); } });
+        BUSY = true; try { await Promise.all(ch.map(it => api.saveItem(Object.assign({}, it)))); } catch (x) { toast(errMsg(x)); await refresh(); } BUSY = false; render(); };
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    });
+  });
+}
 function bindForms() {
+  bindDrag();
   document.querySelectorAll("form.kc").forEach(f => f.addEventListener("submit", e => {
     e.preventDefault();
     const u = f.username.value, p = f.password.value;
@@ -618,8 +644,8 @@ function noteBanner() {
 
 function kidOf(it) { if (!it.kid) return null; const u = USERS[it.owner]; const ks = (u && u.kids) || []; const i = ks.findIndex(k => k.id === it.kid); return i < 0 ? { r: "b", nom: "peque", i: 0 } : Object.assign({ i }, ks[i]); }
 function itemCard(it, mode) {
-  const kd = kidOf(it);
-  let h = '<div class="card item' + (kd ? (kd.r === "n" ? ' kidbg' : ' nubes') : '') + '"' + (mode === "locked" ? ' style="opacity:.6"' : '') + '><div class="it"><div class="ic">' + icon(it) + '</div><div style="flex:1;min-width:0"><h2 class="t">' + esc(it.title) + '</h2>' + (it.detail ? '<p class="d">' + esc(it.detail) + '</p>' : '');
+  const kd = kidOf(it), drag = mode === "mine";
+  let h = '<div class="card item' + (kd ? (kd.r === "n" ? ' kidbg' : ' nubes') : '') + (drag ? ' dg' : '') + '"' + (drag ? ' data-id="' + it.id + '"' : '') + (mode === "locked" ? ' style="opacity:.6"' : '') + '><div class="it"><div class="ic">' + icon(it) + '</div><div style="flex:1;min-width:0"><h2 class="t">' + esc(it.title) + '</h2>' + (drag ? '<span class="grip" aria-label="Arrastra para ordenar">⠿</span>' : '') + (it.detail ? '<p class="d">' + esc(it.detail) + '</p>' : '');
   if (it.size) h += '<span class="chip">' + (it.cat === "calzado" ? "Talla zapato" : "Talla") + ' · ' + esc(it.size) + '</span>';
   if (kd) h += '<span class="chip au">Para ' + esc(kidName(kd, kd.i)) + ' ' + kidIco(kd) + '</span>';
   if (it.kind === "cuota") h += '<span class="chip au">Cuota familiar · a voluntad</span>';
@@ -634,10 +660,10 @@ function rLista() {
   if (!G) h += '<div class="card"><p class="d" style="margin:0"><b>Aún no estás en un grupo.</b> Ve a <b>Familia 🎅🏻</b> para unirte o crear uno.</p></div>';
   if (!mine.length) h += '<div class="card vac"><div style="font-size:44px">🎁</div><h2>Tu lista está vacía</h2><p class="d">Agrega tu primer regalo. Con uno basta para empezar.</p></div>';
   else {
-    h += '<p class="sub">' + mine.length + (mine.length === 1 ? ' regalo' : ' regalos') + '</p>';
-    mine.forEach(it => {
+    h += '<p class="sub">' + mine.length + (mine.length === 1 ? ' regalo' : ' regalos') + (mine.length > 1 ? ' · arrastra ⠿ para ordenarlos' : '') + '</p>';
+    mine.forEach((it, idx) => {
       const rv = revOf(it.id);
-      h += itemCard(it);
+      h += itemCard(it, mine.length > 1 ? "mine" : "");
       if (rv.length) {
         if (it.kind === "cuota") h += '<p class="ap">🎉 <b>Aportaron:</b> ' + rv.map(s => esc(s.giverName) + (s.amount ? ' (S/ ' + s.amount + ')' : '')).join(", ") + '</p>';
         else h += '<p class="ap">🎉 <b>Te lo regaló ' + esc(rv[0].giverName) + '</b></p>';
@@ -704,7 +730,7 @@ function rFamilia() {
 
 function rPersona() {
   const u = USERS[PER]; if (!u) { V = "familia"; return rFamilia(); }
-  const its = ITEMS.filter(i => i.owner === u.id).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const its = ITEMS.filter(i => i.owner === u.id).sort(byOrder);
   const rv = revealFor(u);
   let h = tabs() + '<div class="top"><button class="back" data-a="v" data-v="familia">← Familia</button></div><h1>' + esc(dname(u)) + ' 🎄</h1>' + ficha(u);
   if (!its.length) h += '<div class="card vac"><div style="font-size:40px">🎁</div><h2>Aún no agrega regalos</h2><p class="d">Mándale un mensaje para que arme su lista 😉</p></div>';
@@ -877,7 +903,7 @@ const A = {
   skind: d => { syncSheet(); SH.kind = d.v; render(); },
   ssave: async () => { syncSheet(); if (!SH.title.trim()) { toast("Escribe qué te gustaría 🙂"); return; } if (BUSY) return; BUSY = true; render();
     const links = SH.links.filter(Boolean).map(l => /^https?:\/\//i.test(l) ? l : "https://" + l).slice(0, 3);
-    try { await api.saveItem({ id: SH.id, title: SH.title.trim(), detail: SH.detail.trim(), cat: SH.cat, size: SH.cat ? SH.size : "", links, kind: SH.kind, kid: SH.kid || null, gid: G ? G.id : null, createdAt: SH.createdAt || null }); SH = null; toast("Guardado ✓"); await refresh(); }
+    try { await api.saveItem({ id: SH.id, title: SH.title.trim(), detail: SH.detail.trim(), cat: SH.cat, size: SH.cat ? SH.size : "", links, kind: SH.kind, kid: SH.kid || null, ord: SH.id ? (ITEMS.find(i => i.id === SH.id) || {}).ord ?? null : (myItems().length ? Math.min(...myItems().map((x, i) => x.ord == null ? i : x.ord)) - 1 : 0), gid: G ? G.id : null, createdAt: SH.createdAt || null }); SH = null; toast("Guardado ✓"); await refresh(); }
     catch (e) { toast(errMsg(e)); } BUSY = false; render(); },
   del: async d => { if (!confirmDel(d.id)) return; try { await api.deleteItem(d.id); SH = null; toast("Eliminado"); await refresh(); } catch (e) { toast(errMsg(e)); } },
   per: async d => { PER = d.id; V = "persona"; LOCKS = new Set(); render(); scrollTo(0, 0); try { LOCKS = new Set(await api.locksFor(G.id, PER)); } catch (e) { console.warn(e); } render(); },
