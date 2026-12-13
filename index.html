@@ -417,7 +417,7 @@ function revealFor(owner, item) {
 
 // ---------- Íconos genéricos ----------
 function icon(it) { if (it.kind === "cuota") return "💸"; if (it.kid) { const u = USERS[it.owner], k = ((u && u.kids) || []).find(x => x.id === it.kid); return kidIco(k); } if (it.cat === "ropa") return "👕"; if (it.cat === "calzado") return "👟"; const t = (it.title || "").toLowerCase();
-  const m = [["libro", "📚"], ["perfume", "🌸"], ["crema", "🧴"], ["maquill", "💄"], ["audí", "🎧"], ["audif", "🎧"], ["celu", "📱"], ["reloj", "⌚"], ["viaje", "✈️"], ["pasaje", "✈️"], ["juego", "🎲"], ["taza", "☕"], ["café", "☕"], ["planta", "🪴"], ["cartera", "👜"], ["bolso", "👜"], ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["chocolate", "🍫"], ["secadora", "💨"], ["plancha", "💨"]];
+  const m = [["libro", "📚"], ["perfume", "🌸"], ["crema", "🧴"], ["maquill", "💄"], ["audí", "🎧"], ["audif", "🎧"], ["celu", "📱"], ["reloj", "⌚"], ["viaje", "✈️"], ["pasaje", "✈️"], ["juego", "🎲"], ["taza", "☕"], ["café", "☕"], ["planta", "🪴"], ["cartera", "👜"], ["bolso", "👜"], ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["chocolate", "🍫"], ["cabello", "💁🏻‍♀️"], ["pelo", "💁🏻‍♀️"], ["secadora", "💁🏻‍♀️"], ["plancha", "💁🏻‍♀️"], ["rizador", "💁🏻‍♀️"], ["ondulador", "💁🏻‍♀️"], ["shampoo", "💁🏻‍♀️"], ["champú", "💁🏻‍♀️"], ["peine", "💁🏻‍♀️"], ["cepillo", "💁🏻‍♀️"]];
   for (const [k, e] of m) if (t.includes(k)) return e; return "🎁"; }
 
 // ======================= ONBOARDING =======================
