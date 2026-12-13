@@ -438,7 +438,7 @@ const ICONS = [
   ["ropa de bano", "🩱"], ["traje de bano", "🩱"], ["vale", "🛍️"], ["gift", "🛍️"], ["videojuego", "🕹️"], ["rompecabezas", "🧩"], ["pelota", "🏐"], ["dientes", "🪥"],
   ["libro", "📚"], ["perfume", "🌸"], ["crema", "🧴"], ["bloqueador", "🧴"], ["maquill", "💄"], ["audi", "🎧"], ["celu", "📱"], ["reloj", "⌚"],
   ["viaje", "✈️"], ["pasaje", "✈️"], ["playa", "⛱️"], ["juego", "🎲"], ["taza", "☕"], ["cafe", "☕"], ["planta", "🪴"], ["cartera", "👜"], ["bolso", "👜"],
-  ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["trago", "🍾"], ["alcohol", "🍾"], ["chocolate", "🍫"], ["torta", "🎂"],
+  ["mochila", "🎒"], ["joya", "💍"], ["arete", "💍"], ["collar", "💍"], ["vino", "🍷"], ["trago", "🍾"], ["alcohol", "🍾"], ["torta", "🎂"], ["tarta", "🎂"], ["pastel", "🎂"], ["keke", "🎂"], ["cheesecake", "🎂"], ["postre", "🎂"], ["chocolate", "🍫"], ["limoncello", "🍾"], ["licor", "🍾"], ["pisco", "🍾"], ["whisky", "🍾"], ["whiskey", "🍾"], ["ron ", "🍾"], ["vodka", "🍾"], ["gin ", "🍾"], ["tequila", "🍾"], ["baileys", "🍾"], ["champagne", "🍾"], ["champan", "🍾"], ["espumante", "🍾"], ["prosecco", "🍾"], ["aperol", "🍾"], ["coctel", "🍾"], ["cerveza", "🍺"],
   ["cabello", "💁🏻‍♀️"], ["pelo", "💁🏻‍♀️"], ["secadora", "💁🏻‍♀️"], ["plancha", "💁🏻‍♀️"], ["rizador", "💁🏻‍♀️"], ["ondulador", "💁🏻‍♀️"], ["shampoo", "💁🏻‍♀️"], ["champu", "💁🏻‍♀️"], ["peine", "💁🏻‍♀️"], ["cepillo", "💁🏻‍♀️"],
   ["lentes", "🕶️"], ["gafas", "🕶️"], ["bici", "🚲"], ["cocina", "🍳"], ["vela", "🕯️"], ["espejo", "🪞"], ["muneca", "🪆"], ["carrito", "🚗"], ["carro", "🚗"],
   ["vestido", "👗"], ["falda", "👗"], ["pijama", "👘"], ["bata", "👘"], ["casaca", "🧥"], ["bikini", "👙"], ["gorra", "🧢"], ["sandalia", "🩴"], ["media", "🧦"],
@@ -448,7 +448,7 @@ const fold = x => String(x || "").toLowerCase().normalize("NFD").replace(/[\u030
 function icon(it) {
   if (it.kind === "cuota") return "💸";
   if (it.kid) { const u = USERS[it.owner], k = ((u && u.kids) || []).find(x => x.id === it.kid); return kidIco(k); }
-  const t = " " + fold(it.title).replace(/[^a-z0-9]+/g, " ");
+  const t = " " + fold(it.title).replace(/[^a-z0-9]+/g, " ") + " ";
   for (const [k, e] of ICONS) if (t.includes(" " + k)) return e;
   if (it.cat === "ropa") return "👕"; if (it.cat === "calzado") return "👟";
   return "🎁";
